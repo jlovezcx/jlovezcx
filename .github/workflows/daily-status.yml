@@ -1,0 +1,50 @@
+name: Daily Status Board
+
+# Keeps the profile README status board in sync with daily-log's LOG.md.
+# Runs after the deep-green top-up (03:30 UTC) so the board reflects the
+# newest check-in without a browser edit. Approved by the owner 2026-12-21.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 4 * * *'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-status
+  cancel-in-progress: false
+
+jobs:
+  update-board:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Update status board from daily-log LOG.md
+        run: |
+          python3 - <<'PY'
+          import re, urllib.request
+          log = urllib.request.urlopen('https://raw.githubusercontent.com/jlovezcx/daily-log/main/LOG.md', timeout=30).read().decode()
+          dates = re.findall(r'^- (\d{4}-\d{2}-\d{2}) — daily check-in', log, re.M)
+          n = len(dates)
+          latest = max(dates)
+          line = f"🟩 **Green streak: Day {n}** · Last check-in: **{latest}** · The wall grows every day — this board updates itself daily."
+          readme = open('README.md', encoding='utf-8').read()
+          new = re.sub(r'(<!-- DAILY-STATUS:START -->).*?(<!-- DAILY-STATUS:END -->)', lambda m: m.group(1) + '\n' + line + '\n' + m.group(2), readme, flags=re.S)
+          if new != readme:
+              open('README.md', 'w', encoding='utf-8').write(new)
+              print('board updated:', line)
+          else:
+              print('board already current:', line)
+          PY
+
+      - name: Commit if changed
+        run: |
+          if git diff --quiet; then echo "no change"; exit 0; fi
+          git config user.name "jlovezcx"
+          git config user.email "jlovezcx@gmail.com"
+          git add README.md
+          git commit -m "chore: update daily status board"
+          git push
